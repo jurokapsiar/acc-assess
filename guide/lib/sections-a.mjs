@@ -18,11 +18,11 @@ function node(i, x, y, w, h) {
   return `<g><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${TINT[tint]}" stroke="#b9b9b9"/>
 <circle cx="${x + 22}" cy="${y + 24}" r="12" fill="#fff" stroke="#8a8a8a"/><text x="${x + 22}" y="${y + 28}" text-anchor="middle" font-size="11" font-weight="700" fill="#1f1f1f">${i + 1}</text>
 <text x="${x + 42}" y="${y + 29}" font-size="15" font-weight="700" fill="#1f1f1f">${esc(title)}</text>
-<text x="${x + 14}" y="${y + h - 16}" font-size="11.5" fill="#444">${esc(out)}</text></g>`;
+<text x="${x + 14}" y="${y + h - 16}" font-size="${out.length * 5.8 > w - 24 ? 10.5 : 11.5}" fill="#444">${esc(out)}</text></g>`;
 }
 
 function flowH() {
-  const w = 146, h = 88, gap = (1160 - 7 * w) / 6, y = 70;
+  const w = 152, h = 88, gap = (1160 - 7 * w) / 6, y = 70;
   const X = (i) => i * (w + gap);
   let s = ARROW.replace('%', 'h');
   const groups = [[0, 0, 'scope-definition'], [1, 4, 'accessibility-assessment'], [5, 5, 'fix-verify'], [6, 6, 'screen-reader-validation']];
@@ -65,31 +65,36 @@ export const toolChip = (t) => chip(`tool-${esc(t)}`, esc(t));
 export function hero(sum, img) {
   return `<section class="hero" aria-labelledby="top-h"><div class="wrap">
 <div>
-<p class="eyebrow"><a href="https://www.w3.org/TR/WCAG22/">WCAG 2.2</a> + <a href="https://www.w3.org/WAI/ARIA/apg/">WAI-ARIA APG</a></p>
-<h1 id="top-h">acc-assess</h1>
+<h1 id="top-h">acc-assess skills</h1>
 <p class="lede">A set of skills that validate accessibility based on user journeys, using deterministic tools and agents. <a href="https://github.com/dequelabs/axe-core">axe-core</a> static analysis, <a href="https://github.com/microsoft/abledom">AbleDOM</a> real-time analysis and <a href="https://www.w3.org/WAI/ARIA/apg/">WAI-ARIA APG</a> pattern review against <a href="https://www.w3.org/TR/WCAG22/">WCAG 2.2</a> combine into a comprehensive analysis.</p>
 <p class="note">It still does not replace manual testing. It aims to make manual testing more accurate. <strong>Research phase:</strong> no evals yet, and validated with few models so far.</p>
+<p class="gh"><a href="https://github.com/jurokapsiar/acc-assess"><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>jurokapsiar/acc-assess</span></a></p>
 </div>
 <figure class="frame"><div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>report.html</span></div>${img('report-summary.png', 'Report summary: half-donut charts for issues and criteria, issue groups by severity and a strip of screen thumbnails.')}</figure>
 </div></section>`;
 }
 
 const INSTALL = [
-  ['Option 1 · skills CLI', 'recommended', 't-fixes', 'Vercel\'s <a href="https://github.com/vercel-labs/skills">skills</a> CLI installs into the native skill folders of Claude Code, Cursor, Codex, GitHub Copilot, Gemini CLI, Antigravity and more. Omit <code>--global</code> for a project install; add <code>--agent claude-code cursor</code> to pick agents.',
+  ['Skills CLI', 'recommended', 'Vercel\'s <a href="https://github.com/vercel-labs/skills">skills</a> CLI installs into the native skill folders of Claude Code, Cursor, Codex, GitHub Copilot, Gemini CLI, Antigravity and more. Omit <code>--global</code> for a project install; add <code>--agent claude-code cursor</code> to pick agents.',
     'npx skills add jurokapsiar/acc-assess --skill \'*\' --global --yes\ncd ~/.agents/skills/accessibility-assessment   # or the path the CLI printed\nnpm run setup'],
-  ['Option 2 · Claude Code plugin', 'auto-updates', 't-scope', 'Setup is automatic: a background <code>SessionStart</code> hook installs whatever is missing in the installed plugin copy, and again after each plugin update. Skills are namespaced, e.g. <code>/acc-assess:accessibility-assessment</code>.',
+  ['Claude Code plugin', 'auto-updates', 'Setup is automatic: a background <code>SessionStart</code> hook installs whatever is missing in the installed plugin copy, and again after each plugin update. Skills are namespaced, e.g. <code>/acc-assess:accessibility-assessment</code>.',
     '/plugin marketplace add jurokapsiar/acc-assess\n/plugin install acc-assess@acc-assess'],
-  ['Option 3 · Other agents', 'manual', 't-journeys', 'Copy all four <code>skills/*/</code> folders, side by side, into the agent\'s documented skill directory, then run setup in <code>accessibility-assessment/</code>.',
+  ['Other agents', 'manual', 'Copy all four <code>skills/*/</code> folders, side by side, into the agent\'s documented skill directory, then run setup in <code>accessibility-assessment/</code>.',
     'cp -r skills/* <agent-skills-dir>/\ncd <agent-skills-dir>/accessibility-assessment\nnpm run setup'],
-  ['Option 4 · Release download', 'planned', 't-review', 'A GitHub Action will publish a <code>skills/</code> zip with every version tag (tests and plugin validation first). Until the first release, download the repository ZIP from GitHub and copy the four <code>skills/*/</code> folders as in option 3.',
+  ['Release download', 'planned', 'A GitHub Action will publish a <code>skills/</code> zip with every version tag (tests and plugin validation first). Until the first release, download the repository ZIP from GitHub and copy the four <code>skills/*/</code> folders as for other agents.',
     'cd ~/.claude/skills/accessibility-assessment\nnpm run setup'],
 ];
 
+const COPY_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-7a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1"/></svg>';
+
 export function install() {
+  const lines = (cmd) => cmd.split('\n').map((l) => `<div class="cmd"><code>${esc(l)}</code><button type="button" class="copy" data-copy="${esc(l.replace(/\s+#.*$/, ''))}" aria-label="Copy command: ${esc(l.replace(/\s+#.*$/, ''))}">${COPY_ICON}</button></div>`).join('');
   return `<section id="install" aria-labelledby="install-h"><div class="wrap">
-<div class="shead"><span class="num" aria-hidden="true">01</span><h2 id="install-h">Install</h2><p>Four <a href="https://agentskills.io">Agent Skills</a> plus a Claude Code plugin wrapper. Install all four together: the companion skills load Playwright and shared code from <code>accessibility-assessment</code>. Needs Node.js 20+, npm, and network access on first setup.</p></div>
-<div class="grid g2">${INSTALL.map(([title, tag, t, text, cmd]) => `<article class="box ${t} reveal"><div class="hd"><h3>${esc(title)}</h3><span class="who">${esc(tag)}</span></div><div class="bd"><p>${text}</p><pre><code>${esc(cmd)}</code></pre></div></article>`).join('')}</div>
-<div class="never research"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6M10 2v6l-6 11a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3L14 8V2" fill="#fff" stroke="#1f1f1f" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 15h10" stroke="#1f1f1f" stroke-width="1.6"/></svg><p><strong>Research phase.</strong> The skills still lack evals and validation across models. Agentic review does not replace user testing. <code>npm run setup</code> is idempotent: it installs only what is missing (npm deps, Playwright Chromium, the WCAG 2.2 + APG knowledge cache), and <code>npm run setup:check</code> prints <code>ready</code> when done.</p></div>
+<div class="shead"><h2 id="install-h">Install</h2><p>Four <a href="https://agentskills.io">Agent Skills</a> plus a Claude Code plugin wrapper. Install all four together: the companion skills load Playwright and shared code from <code>accessibility-assessment</code>. Needs Node.js 20+, npm, and network access on first setup.</p></div>
+<div class="itabs">
+<div class="itablist" role="tablist" aria-label="Install options" aria-orientation="vertical">${INSTALL.map(([title, tag], i) => `<button type="button" role="tab" id="itab-${i}" aria-controls="ipanel-${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${i + 1}. ${esc(title)} <small>(${esc(tag)})</small></button>`).join('')}</div>
+<div class="ipanels">${INSTALL.map(([, , text, cmd], i) => `<div role="tabpanel" id="ipanel-${i}" aria-labelledby="itab-${i}" class="ipanel"${i ? ' hidden' : ''}><p>${text}</p><div class="cmds">${lines(cmd)}</div></div>`).join('')}</div>
+</div>
 </div></section>`;
 }
 
@@ -103,15 +108,6 @@ const STEPS = [
   ['screen-reader-validation', 't-modalities', 'Validate with a screen reader', 'Drives NVDA (Windows) or VoiceOver (macOS) through the same journeys with Guidepup and checks what is actually announced.', 'node scripts/sr.mjs preflight\nnode scripts/sr.mjs run --scope .a11y/scope.json\nnode scripts/sr.mjs analyse && node scripts/sr.mjs report', ['sr-report.html'], 'skill'],
 ];
 
-export function workflow() {
-  return `<section id="workflow" aria-labelledby="workflow-h"><div class="wrap">
-<div class="shead"><span class="num" aria-hidden="true">02</span><h2 id="workflow-h">Workflow</h2><p>Seven steps, four skills. Each step writes a file the next step reads, so you can stop, inspect and resume.</p></div>
-<div class="flow reveal">${flowH()}${flowV()}</div>
-<ol class="steps">${STEPS.map(([skill, t, title, text, cmd, outs, who]) => `<li class="box ${t} reveal"><div class="hd"><h3>${esc(title)}</h3><span class="who">${esc(who)}</span></div><div class="bd"><p>${esc(text)}</p><pre><code>${esc(cmd)}</code></pre><div class="io"><span>Skill: <code>${esc(skill)}</code></span><span>Writes: ${outs.map((o) => `<code>${esc(o)}</code>`).join(' ')}</span></div></div></li>`).join('')}</ol>
-<div class="never"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.5 9.3-8 11-4.5-1.7-8-6-8-11V5z" fill="#fff" stroke="#1f1f1f" stroke-width="1.6"/><path d="M8 12l3 3 5-6" fill="none" stroke="#1f1f1f" stroke-width="1.8"/></svg><p><strong>The skills never edit your source code.</strong> They read, run and report. Fixes are proposals in <code>fix-*.md</code>. Editing code is out of scope due to code base specifics; apply them with your own process, then fix-verify proves the result.</p></div>
-</div></section>`;
-}
-
 const SKILLS = [
   ['scope-definition', 't-scope', 'Turns a sentence into an approved, reproducible test scope.', ['Screens, states and viewports from your prompt', 'User journeys as replayable steps', 'Pause for human approval before any assessment'], 'Assess the checkout flow on mobile and desktop.', 'scope.json, journeys.json'],
   ['accessibility-assessment', 't-criteria', 'Runs the tools, adds agent review, and writes the report and fix files.', ['axe-core, AbleDOM and Playwright checks per state', 'Agent judgement for what tools cannot decide', 'One fix file per issue, with repro and verify command'], 'Run an accessibility assessment of the approved scope.', 'report.html, fix-*.md'],
@@ -121,8 +117,11 @@ const SKILLS = [
 
 export function skills() {
   return `<section id="skills" aria-labelledby="skills-h"><div class="wrap">
-<div class="shead"><span class="num" aria-hidden="true">03</span><h2 id="skills-h">The skills</h2><p>Ask in plain language. Each skill knows its scripts and hands off to the next.</p></div>
+<div class="shead"><h2 id="skills-h">The skills</h2><p>Ask in plain language. Each skill knows its scripts and hands off to the next.</p></div>
 <div class="grid g4">${SKILLS.map(([name, t, what, list, prompt, out]) => `<article class="box skill ${t} reveal"><div class="hd"><h3><code>${esc(name)}</code></h3></div><div class="bd"><p>${esc(what)}</p><ul>${list.map((l) => `<li>${esc(l)}</li>`).join('')}</ul><p class="prompt">${esc(prompt)}</p><p class="out">Output: ${esc(out)}</p></div></article>`).join('')}</div>
+<div class="flow reveal">${flowH()}${flowV()}</div>
+<div class="never"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.5 9.3-8 11-4.5-1.7-8-6-8-11V5z" fill="#fff" stroke="#1f1f1f" stroke-width="1.6"/><path d="M8 12l3 3 5-6" fill="none" stroke="#1f1f1f" stroke-width="1.8"/></svg><p><strong>The skills never edit your source code.</strong> They read, run and report. Fixes are proposals in <code>fix-*.md</code>. Editing code is out of scope due to code base specifics; apply them with your own process, then fix-verify proves the result.</p></div>
+<details class="more"><summary>Workflow steps</summary><ol class="steps">${STEPS.map(([skill, t, title, text, cmd, outs, who]) => `<li class="box ${t} reveal"><div class="hd"><h3>${esc(title)}</h3><span class="who">${esc(who)}</span></div><div class="bd"><p>${esc(text)}</p><pre><code>${esc(cmd)}</code></pre><div class="io"><span>Skill: <code>${esc(skill)}</code></span><span>Writes: ${outs.map((o) => `<code>${esc(o)}</code>`).join(' ')}</span></div></div></li>`).join('')}</ol></details>
 </div></section>`;
 }
 
@@ -136,9 +135,9 @@ const MODS = [
 export function modalities(sum) {
   const k = (s) => s.split(',').map((x) => `<kbd>${esc(x)}</kbd>`).join(' ');
   return `<section id="modalities" aria-labelledby="modalities-h"><div class="wrap">
-<div class="shead"><span class="num" aria-hidden="true">04</span><h2 id="modalities-h">Interaction modalities</h2><p>Every journey step records how it was performed, so a run can't pass just because the runner clicked through. Described as specified; names and flags may still be refined.</p></div>
+<div class="shead"><h2 id="modalities-h">Interaction modalities</h2><p>Every journey step records how it was performed, so a run can't pass just because the runner clicked through. Described as specified; names and flags may still be refined.</p></div>
 <div class="grid g4 mods">${MODS.map(([m, phase, keys, rules, judge]) => `<article class="box t-modalities reveal"><div class="hd"><h3><code>${m}</code></h3></div><div class="bd"><p>${esc(keys)}</p><dl><dt>Phase</dt><dd>${esc(phase)}</dd><dt>Rules</dt><dd><code>${esc(rules)}</code></dd><dt>Judged</dt><dd>${esc(judge)}</dd></dl></div></article>`).join('')}</div>
-<p class="muted small" style="margin-top:14px">Run with <code>--modality keyboard,mouse</code> (assessment) or <code>--modality sr-keyboard,sr-navigation</code> (screen reader); <code>all</code> runs both of a skill's phases. Each modality is a separate replay in a fresh browser. Journeys without modalities keep the default behaviour.</p>
+<p class="muted small" style="margin-top:var(--sp-3)">Run with <code>--modality keyboard,mouse</code> (assessment) or <code>--modality sr-keyboard,sr-navigation</code> (screen reader); <code>all</code> runs both of a skill's phases. Each modality is a separate replay in a fresh browser. Journeys without modalities keep the default behaviour.</p>
 <div class="sub"><h3>When the keyboard gets stuck: the escalation ladder</h3><p>The runner climbs only as far as needed, records each rung, and keeps going.</p></div>
 <ol class="ladder reveal">
 <li class="l0"><span class="rung">rung 0</span><strong>Core keys</strong>${k('Tab,Shift+Tab,↑ ↓ ← →,Enter,Space')}<br>${chip('k-suggestion', 'no issue')}</li>
@@ -147,11 +146,11 @@ export function modalities(sum) {
 <li class="l3"><span class="rung">rung 3</span><strong>Mouse</strong>Only a click got through<br>${chip('k-failure', 'kbd-mouse-required · failure')}</li>
 <li class="l4"><span class="rung">rung 4</span><strong>Give up</strong>The journey is reported as partial<br>${chip('k-review', 'partial journey')}</li>
 </ol>
-<div class="grid g3" style="margin-top:28px">
+<div class="grid g3" style="margin-top:var(--sp-4)">
 <div class="box t-modalities reveal"><div class="hd"><h3>Why it got stuck</h3></div><div class="bd"><ul class="tags">${['trap', 'not-in-tab-sequence', 'composite-no-arrows', 'no-activation', 'focus-lost', 'target-hidden'].map((x) => `<li>${x}</li>`).join('')}</ul><p class="small muted" style="margin:10px 0 0">Each reason maps to a <code>kbd-*</code> rule with evidence and a fix.</p></div></div>
 <div class="box t-modalities reveal"><div class="hd"><h3>Screen-reader navigation order</h3></div><div class="bd"><ol class="small" style="margin:0;padding-left:18px"><li>Quick-nav: ${k('H,D,K,B,F')} …</li><li>Elements list: ${k('NVDA+F7')} or the VoiceOver rotor</li><li>Browse-mode arrows and reading</li><li>Keyboard keys (then it's <code>srnav-*</code> review)</li></ol></div></div>
 <div class="box t-modalities reveal"><div class="hd"><h3>Recorded per step</h3></div><div class="bd"><p class="small" style="margin:0 0 6px"><strong>Intent</strong></p><ul class="tags">${['reach', 'activate', 'enter-text', 'choose', 'toggle', 'dismiss', 'open', 'read'].map((x) => `<li>${x}</li>`).join('')}</ul><p class="small" style="margin:10px 0 6px"><strong>Focus came from</strong></p><ul class="tags">${['key', 'pointer', 'page', 'programmatic'].map((x) => `<li>${x}</li>`).join('')}</ul></div></div>
 </div>
-<p class="muted small" style="margin-top:14px">${sum.modalityRules} modality rules are in the catalog below. Page autofocus isn't a runner violation; when it leaves the reader in focus mode it is flagged for review.</p>
+<p class="muted small" style="margin-top:var(--sp-3)">${sum.modalityRules} modality rules are in the catalog below. Page autofocus isn't a runner violation; when it leaves the reader in focus mode it is flagged for review.</p>
 </div></section>`;
 }

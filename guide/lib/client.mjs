@@ -43,6 +43,34 @@ export const CLIENT_JS = String.raw`
     });
   });
 
+  // install tabs (vertical tablist: arrow up/down) and copy buttons
+  var itabs=[].slice.call(d.querySelectorAll('.itablist [role=tab]'));
+  function iselect(t,focus){
+    itabs.forEach(function(x){
+      var on=x===t;x.setAttribute('aria-selected',on?'true':'false');x.tabIndex=on?0:-1;
+      d.getElementById(x.getAttribute('aria-controls')).hidden=!on;
+    });
+    if(focus)t.focus();
+  }
+  itabs.forEach(function(t,i){
+    t.addEventListener('click',function(){iselect(t,false);});
+    t.addEventListener('keydown',function(e){
+      var n=null;
+      if(e.key==='ArrowDown'||e.key==='ArrowRight')n=itabs[(i+1)%itabs.length];
+      else if(e.key==='ArrowUp'||e.key==='ArrowLeft')n=itabs[(i-1+itabs.length)%itabs.length];
+      else if(e.key==='Home')n=itabs[0];
+      else if(e.key==='End')n=itabs[itabs.length-1];
+      if(n){e.preventDefault();iselect(n,true);}
+    });
+  });
+  var st=d.createElement('p');st.className='small muted';st.setAttribute('role','status');var ip=d.querySelector('.ipanels');if(ip)ip.appendChild(st);
+  [].forEach.call(d.querySelectorAll('.copy'),function(b){
+    b.addEventListener('click',function(){
+      var done=function(){b.classList.add('done');st.textContent='Copied to clipboard.';setTimeout(function(){b.classList.remove('done');st.textContent='';},2000);};
+      if(navigator.clipboard)navigator.clipboard.writeText(b.getAttribute('data-copy')).then(done,function(){});
+    });
+  });
+
   // filters
   var q=d.getElementById('f-q'),lv=d.getElementById('f-level'),pr=d.getElementById('f-principle');
   var tb=[].slice.call(d.querySelectorAll('.toolbtns button'));

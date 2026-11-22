@@ -1,10 +1,12 @@
 # acc-assess
 
+**Guide:** [acc-assess.juraj.page](https://acc-assess.juraj.page/)
+
 **NOTE:** This project is in research phase and is currently lacking:
 - evals
 - validation with various models
 
-**WARNING:** Agentic review doews not replace user testing.
+**WARNING:** Agentic review does not replace user testing.
 
 Agent skills that analyze a web UI against **[WCAG 2.2](https://www.w3.org/TR/WCAG22/)** success criteria and **[WAI-ARIA APG](https://www.w3.org/WAI/ARIA/apg/)** patterns. They combine [axe-core](https://github.com/dequelabs/axe-core) static analysis, [AbleDOM](https://github.com/microsoft/abledom) real-time analysis and APG pattern review for a comprehensive analysis, but they still do not replace manual testing. For each issue they trace the failure to its root cause in your source code and propose a fix, which can be verified after it is applied. They also build user journeys from a plain-language request and validate them with keyboard-only navigation and real screen readers (NVDA, VoiceOver). The output is an axe-style HTML report with screenshots, failed criteria, repro steps, the source location and a fix file for each issue.
 
