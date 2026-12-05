@@ -53,13 +53,13 @@ Per `https://stately.ai/docs/model-based-testing`:
 
 1. **Plan-once, execute-per-path error collection:** `testPaths()` throws `ModelTestFailureError` on the *first* failing path. To evaluate all edges and populate `stateMachines[].paths[]` without aborting on the first failure:
    - First, plan paths **without a SUT** (`testPaths(machine, { pathGenerator, ... })`).
-   - Second, execute each planned path individually inside `try/catch` via `testPaths(machine, { paths: [p], sut })`.
+   - Second, execute each planned path individually inside `try/catch` via `testPaths(machine, { paths: [p], sut })`. Because each call returns its own per-path coverage object, `apg-mbt.mjs` merges all per-path coverage results (unioning covered `stateNodes`, `transitions`, `transitionTargets`, `unknown`, and summing `sutComparisons`) into a single aggregate `coverage` object for `stateMachines[].coverage` and the `assertTestCoverage` unit-test gate.
    - On `ModelTestFailureError`, map the failing step index to the exact `(stateId, edgeId)` pair.
    - **Cascade deduplication:** One broken transition fails every planned path that shares that prefix. Emit **one** finding per `(widget, first diverging edgeId)`, skip or short-circuit remaining paths sharing that failed prefix, and mark downstream edges `unreached` (never `failed`).
    - **Confirm-before-reporting:** Re-run any failing path once in a fresh context. If the failure does not reproduce, downgrade it to `apg-path-inconclusive` (`review`) rather than emitting a flaky failure.
 2. **Path generator selection:**
    - **Standalone pattern machines** MUST pass `pathGenerator: 'edges'` explicitly (the default `'shortest'` skips transitions returning to previously visited states, such as wrap-around, `Escape` close, and toggle-back).
-   - **Unhandled-key checks** run in a separate `testPaths(machine, { checkUnhandled, sut })` pass (`checkUnhandled` cannot be combined with `cover` and implies `'edges'`).
+   - **Unhandled-key checks** run in a separate `testPaths(machine, { checkUnhandled, sut })` pass (which implies `'edges'`; whether `checkUnhandled` can be combined with `cover` is to be verified against `@xstate/test@2.0.0-beta.5` during implementation, so running it as a separate pass is the safe default).
    - **Compound journey machines** use `cover` (`cover: { requirements }`) to prioritize required transitions and cross-pattern handoffs. Because `cover` is an experimental planner whose `cover.maxPaths` *throws before creating a session* rather than truncating, `apg-mbt.mjs` plans without `cover.maxPaths` (or catches overflow and falls back to `'edges'`) and applies its own deterministic priority truncation up to `--max-apg-paths`:
      `required APG transitions > cross-pattern handoffs > optional APG transitions > unhandled-key probes`.
    - Each requirement in `meta.apg.reqId` is also written to `meta.requirements` (for `coverage.requirements`) and compiled by `apg-mbt.mjs` into `cover.requirements` step predicates (`({ event, snapshots }) => ...`).
@@ -100,11 +100,115 @@ Per `https://stately.ai/docs/model-based-testing`:
      <widget-id>.machine.json      # declarative JSON custom/override pattern machine (default)
      <journey-id>.compound.json    # generated declarative JSON compound journey machine (§4)
    ```
-   **Why declarative JSON by default (not `.mjs`):** A `.mjs` file inside `<app>/.a11y/machines/` cannot resolve `import 'xstate'` when the target app does not install `xstate@beta` (or uses XState v5), executes arbitrary repo code during `assess.mjs`/`verify.mjs`, and couples committed files to beta JS syntax. Declarative JSON (`formatVersion: 1`, `states`, `on`, literal `target`, `meta.apg`, `variant`) is compiled into XState v6 machines by `apg-mbt.mjs`, serves directly as the static graph for `state-diagram.mjs` (no duplicate `.graph.json` file), and hashes deterministically.
+   **Why declarative JSON by default (not `.mjs`):** A `.mjs` file inside `<app>/.a11y/machines/` cannot resolve `import 'xstate'` when the target app does not install `xstate@beta` (or uses XState v5), executes arbitrary repo code during `assess.mjs`/`verify.mjs`, and couples committed files to beta JS syntax. Declarative JSON (`formatVersion: 1`, defined below) is compiled into XState v6 machines by `apg-mbt.mjs`, serves directly as the static graph for `state-diagram.mjs` (no duplicate `.graph.json` file), and hashes deterministically.
 
    **Escape hatch for complex custom logic:** If a team explicitly needs JS guards/projections, `.a11y/machines/<id>.machine.mjs` is supported ONLY when `--allow-machine-code` is passed; it MUST NOT import `xstate` directly and instead exports `export const formatVersion = 1; export function createFragment({ createMachine }, opts) { ... }`.
 
    **Resolution precedence:** Repo-local `.a11y/machines/<id>.machine.json` (or `.mjs` with `--allow-machine-code`) > `.a11y/machines/config.json` variant override on built-in machine > built-in canonical machine with auto-detected variant.
+
+#### 3.1.1 Declarative JSON Schema (`formatVersion: 1`)
+Both `.machine.json` and `.compound.json` use a closed, non-executable schema validated by `apg-mbt.mjs`:
+- **DOM binding (`widget`):** `{ root: Locator, parts: { [partName]: Locator } }`, where `Locator` is either a CSS selector string or `{ role, name?, nth? }` (resolved via Playwright `locator()` / `getByRole()`).
+- **Event mapping (`events`):** Maps event names to actions. In `.machine.json`, actions are **keyboard-only** (`{ key: "<Playwright key>" }`, e.g., `"ArrowDown"`, `"Shift+Tab"`, `"Alt+ArrowDown"`, `"Escape"`). In `.compound.json`, segment transitions may additionally use `{ journeyStep: "<stepId>" }` (executed via `lib/steps.mjs`). No arbitrary JS or `page.mouse.*` actions are allowed.
+- **Expected observation per state (`expect`):** Fixed vocabulary evaluated by `apg-mbt.mjs`'s non-waiting `read()` and matched against `projectModel`:
+  - `focusOn`: `"<partName>"` | `"inside:<partName>"` | `"outside:<partName>"`
+  - `expanded`: `boolean` (on `root`) or `{ part: "<partName>", value: boolean }`
+  - `selected`: `"<partName>"` | `boolean`
+  - `visible`: `{ [partName]: boolean }`
+  - `activeDescendant`: `"<partName>"` | `null`
+- **Declarative guards (`guard`):** No JS expressions. Transitions may specify `{ "notIn": "<stateId>" }` or `{ "in": "<stateId>" }`, compiled by `apg-mbt.mjs` to `({ snapshot }) => !snapshot.matches(...)` / `snapshot.matches(...)`.
+- **Fragment references in `.compound.json` (`widgets[]`):** Compound files reference built-in or repo-local pattern fragments by `{ id, use, variant?, widget, nestedIn? }` instead of inlining all pattern states, plus `segments[]` referencing `journeys.json` steps.
+
+**Complete `.machine.json` example** (`.a11y/machines/faq-disclosure.machine.json`):
+```json
+{
+  "formatVersion": 1,
+  "id": "faq-disclosure",
+  "pattern": "disclosure",
+  "widget": {
+    "root": { "role": "button", "name": "Shipping details" },
+    "parts": {
+      "trigger": { "role": "button", "name": "Shipping details" },
+      "panel": "#shipping-panel"
+    }
+  },
+  "events": {
+    "ENTER": { "key": "Enter" },
+    "SPACE": { "key": "Space" }
+  },
+  "unhandledEvents": ["ESCAPE"],
+  "initial": "collapsed",
+  "states": {
+    "collapsed": {
+      "expect": { "focusOn": "trigger", "expanded": false, "visible": { "panel": false } },
+      "on": {
+        "ENTER": {
+          "target": "expanded",
+          "meta": { "requirements": ["disclosure.open.enter"], "apg": { "reqId": "disclosure.open.enter", "rule": "apg-key-no-effect", "kind": "failure", "wcag": ["2.1.1"] } }
+        },
+        "SPACE": {
+          "target": "expanded",
+          "meta": { "requirements": ["disclosure.open.space"], "apg": { "reqId": "disclosure.open.space", "rule": "apg-key-no-effect", "kind": "failure", "wcag": ["2.1.1"] } }
+        }
+      }
+    },
+    "expanded": {
+      "expect": { "focusOn": "trigger", "expanded": true, "visible": { "panel": true } },
+      "on": {
+        "ENTER": {
+          "target": "collapsed",
+          "meta": { "requirements": ["disclosure.close.enter"], "apg": { "reqId": "disclosure.close.enter", "rule": "apg-key-no-effect", "kind": "failure", "wcag": ["2.1.1"] } }
+        },
+        "SPACE": {
+          "target": "collapsed",
+          "meta": { "requirements": ["disclosure.close.space"], "apg": { "reqId": "disclosure.close.space", "rule": "apg-key-no-effect", "kind": "failure", "wcag": ["2.1.1"] } }
+        }
+      }
+    }
+  }
+}
+```
+
+**Complete `.compound.json` example** (`.a11y/machines/invite-flow.compound.json`):
+```json
+{
+  "formatVersion": 1,
+  "_generated": true,
+  "id": "invite-flow",
+  "journeyId": "invite-teammate",
+  "sourceHash": "sha256:9f3c...a1b2",
+  "initial": "team__default",
+  "segments": [
+    {
+      "id": "team__default",
+      "target": "team__default__desktop",
+      "next": { "event": "JOURNEY_STEP_1", "journeyStep": "open-invite-modal", "target": "invite-dialog__open" }
+    },
+    {
+      "id": "invite-dialog__open",
+      "target": "invite-dialog__open__desktop",
+      "widgets": [
+        {
+          "id": "inviteModal",
+          "use": "dialog-modal",
+          "variant": { "hasTrigger": true, "startOpen": false },
+          "widget": { "root": "[role=\"dialog\"][aria-modal=\"true\"]", "parts": { "trigger": { "role": "button", "name": "Invite" } } }
+        },
+        {
+          "id": "roleCombo",
+          "use": "combobox",
+          "variant": { "autocomplete": "list", "focusStrategy": "activedescendant", "requiresInput": false },
+          "widget": { "root": "[role=\"combobox\"]", "parts": { "listbox": "[role=\"listbox\"]" } },
+          "nestedIn": "inviteModal.open"
+        }
+      ],
+      "guards": {
+        "inviteModal.open.ESCAPE": { "notIn": "inviteModal.open.roleCombo.expanded" }
+      }
+    }
+  ]
+}
+```
 
 ### 3.2 Composable Pattern Module Contract
 Because XState cannot mount a finished machine as a child state node and single-machine traversal does not explore invoked child actors, every built-in pattern module exports a **state-node fragment** and **projection fragment** (wrapped into a standalone machine only for single-widget runs):
@@ -160,9 +264,9 @@ All 7 built-in patterns handle **1-item and 2-item widgets** explicitly (`itemCo
 | Pattern (`slug`) | Discovery Root & Exclusions | Variants & Special Handling | Key Events & Rule Mapping | `checkUnhandled` |
 |---|---|---|---|---|
 | `dialog-modal` | `[role="dialog"][aria-modal="true"]`, `dialog[open]` (verified modal via `::backdrop` or inert background). Excludes non-modal dialogs/drawers/popovers. | `{ hasTrigger: boolean, startOpen: boolean }`. When the target `plan` already opens the dialog (`startOpen: true`), omit `closed`/`OPEN` and start in `open`. | Open moves focus inside dialog (`apg-focus-not-moved`, 2.4.3). `TAB`/`SHIFT_TAB` must not land on a **page element outside the dialog** (native `<dialog>.showModal()` moving focus to browser chrome / `document.body`, focus-guard sentinels, and portalled popups owned via `aria-controls`/`aria-owns` are NOT modal escapes; `apg-focus-escaped-modal`, 2.4.3). `ESCAPE` closes (`apg-escape-no-close`, `suggestion`, `wcag: []`). After close: focus lost to `body` → `apg-focus-lost-on-close` (`failure`, 2.4.3); focus on another valid control instead of trigger → `apg-focus-not-returned-to-trigger` (`suggestion`, `wcag: []`). | `TAB`/`SHIFT_TAB` while `open` never focuses an inert page element outside dialog. |
-| `menu-button` | `button[aria-haspopup="menu"]`, `[role="button"][aria-haspopup="menu"\|"true"]` controlling a `[role="menu"]`. Excludes triggers inside `[role="menubar"]`. | `{ focusStrategy: 'roving' \| 'activedescendant' }`. Default **non-activating**: do NOT press `Enter`/`Space` on `menuitem`s unless `allowActivate: true` in `config.json`. | `ENTER`/`SPACE` opens menu (`aria-expanded="true"` contradiction → `apg-aria-state-mismatch`, 4.1.2) and focuses first `menuitem` (`apg-focus-not-moved`, 2.1.1/2.4.3). `ARROW_DOWN`/`ARROW_UP` cycle items (`apg-key-no-effect` if unreachable by any key, else `apg-arrow-nav-missing` `suggestion`). Optional `HOME`/`END`, `ARROW_DOWN`/`ARROW_UP` from closed (`apg-optional-key-unsupported`, `suggestion`). `ESCAPE` closes (`suggestion`). `TAB` closes and exits (trapped → `apg-keyboard-trap`, 2.1.2). | `ARROW_LEFT`/`ARROW_RIGHT` on standalone menu-button must not unexpectedly close or jump focus (`review`, `wcag: []`). |
-| `tabs` | `[role="tablist"]` with ≥ 1 `[role="tab"]`. | `{ orientation: 'horizontal' \| 'vertical', activation: 'automatic' \| 'manual', dir: 'ltr' \| 'rtl', wrap: boolean }`. In `dir="rtl"`, `ArrowLeft` is next and `ArrowRight` is previous. | `TAB` enters `tablist` on active `tab` (`aria-selected="true"`). Axis arrows move focus (automatic updates `aria-selected` + visible `tabpanel`; manual waits for `ENTER`/`SPACE`). If arrows fail: `failure` (2.1.1) ONLY if other tabs are also unreachable via `Tab`; if tabs are all-tabbable (accessible non-APG), emit `apg-arrow-nav-missing` (`suggestion`, `wcag: []`). `TAB` exits `tablist` to `tabpanel`/next control. Optional `HOME`/`END` (`suggestion`). | Horizontal tablist: `ARROW_UP`/`ARROW_DOWN` must NOT switch tabs (`apg-unhandled-key-side-effect`, `review`, `wcag: []`). |
-| `combobox` | `[role="combobox"]` whose popup is `[role="listbox"]` (v1). `select`-only or `grid`/`tree`/`dialog` popups emit `apg-variant-ambiguous` (`review`, no failures). | `{ autocomplete: 'none' \| 'list' \| 'both' \| 'inline', requiresInput: boolean }`. If `requiresInput` (empty listbox until typing), type a configured probe string from `config.json` or mark `apg-variant-ambiguous`. Default **non-submitting**: do not press `Enter` inside a `<form>` unless `allowActivate: true`. | `ARROW_DOWN`/`ALT_ARROW_DOWN` opens listbox (`aria-expanded="true"`, contradiction → `apg-aria-state-mismatch`, 4.1.2). `ARROW_DOWN`/`ARROW_UP` updates `aria-activedescendant` while DOM focus stays on combobox input (`apg-focus-not-moved`). `ESCAPE` collapses (`suggestion`). `TAB` exits without trapping (`apg-keyboard-trap`, 2.1.2). | `TAB` while expanded must not trap focus inside the combobox/popup. |
+| `menu-button` | `button[aria-haspopup="menu"]`, `[role="button"][aria-haspopup="menu"\|"true"]` controlling a `[role="menu"]`. Excludes triggers inside `[role="menubar"]`. | `{ focusStrategy: 'roving' \| 'activedescendant' }`. Default **non-activating**: do NOT press `Enter`/`Space` on `menuitem`s unless `allowActivate: true` in `config.json`. | `ENTER`/`SPACE` opens menu (`aria-expanded="true"` contradiction → `apg-aria-state-mismatch`, 4.1.2) and focuses first `menuitem` (focus left outside menu → `apg-menu-initial-focus-outside`, `review`, `wcag: []`, matching `initial-focus-outside-overlay` in `rules.md`). `ARROW_DOWN`/`ARROW_UP` cycle items (`apg-key-no-effect` if unreachable by any key, else `apg-arrow-nav-missing` `suggestion`). Optional `HOME`/`END`, `ARROW_DOWN`/`ARROW_UP` from closed (`apg-optional-key-unsupported`, `suggestion`). `ESCAPE` closes (`suggestion`). `TAB` closes and exits (trapped → `apg-keyboard-trap`, 2.1.2). | `ARROW_LEFT`/`ARROW_RIGHT` on standalone menu-button must not unexpectedly close or jump focus (`review`, `wcag: []`). |
+| `tabs` | `[role="tablist"]` with ≥ 1 `[role="tab"]`. | `{ orientation: 'horizontal' \| 'vertical', activation: 'automatic' \| 'manual', dir: 'ltr' \| 'rtl', wrap: boolean }`. In `dir="rtl"`, `ArrowLeft` is next and `ArrowRight` is previous. | `TAB` enters `tablist` on active `tab` (`aria-selected="true"`; landing on another tab → `apg-tabs-entry-not-active`, `suggestion`, `wcag: []`). Axis arrows move focus (automatic updates `aria-selected` + visible `tabpanel`; manual waits for `ENTER`/`SPACE`). If arrows fail: `failure` (2.1.1) ONLY if other tabs are also unreachable via `Tab`; if tabs are all-tabbable (accessible non-APG), emit `apg-arrow-nav-missing` (`suggestion`, `wcag: []`). `TAB` exits `tablist` to `tabpanel`/next control. Optional `HOME`/`END` (`suggestion`). | Horizontal tablist: `ARROW_UP`/`ARROW_DOWN` must NOT switch tabs (`apg-unhandled-key-side-effect`, `review`, `wcag: []`). |
+| `combobox` | `[role="combobox"]` whose popup is `[role="listbox"]` (v1). `select`-only or `grid`/`tree`/`dialog` popups emit `apg-variant-ambiguous` (`review`, no failures). | `{ autocomplete: 'none' \| 'list' \| 'both' \| 'inline', focusStrategy: 'activedescendant' \| 'roving', requiresInput: boolean }`. Both `aria-activedescendant` (focus stays on input) and roving DOM focus into the listbox are valid implementations. If `requiresInput` (empty listbox until typing), type a configured probe string from `config.json` or mark `apg-variant-ambiguous`. Default **non-submitting**: do not press `Enter` inside a `<form>` unless `allowActivate: true`. | `ARROW_DOWN`/`ALT_ARROW_DOWN` opens listbox (`aria-expanded="true"`, contradiction → `apg-aria-state-mismatch`, 4.1.2). `ARROW_DOWN`/`ARROW_UP` advances active option per `focusStrategy` (`apg-key-no-effect` if options unreachable by any key, else `apg-arrow-nav-missing` `suggestion`). `ESCAPE` collapses (`suggestion`). `TAB` exits without trapping (`apg-keyboard-trap`, 2.1.2). | `TAB` while expanded must not trap focus inside the combobox/popup. |
 | `listbox` | `[role="listbox"]` not referenced by a `[role="combobox"]`. | `{ orientation: 'vertical' \| 'horizontal', multiselectable: boolean, focusStrategy: 'roving' \| 'activedescendant' }`. | `TAB` focuses selected/first `option`. Axis arrows move active option (`apg-key-no-effect` if unreachable by any key, else `apg-arrow-nav-missing` `suggestion`). Single-select updates `aria-selected="true"`; multi-select toggles on `SPACE` (`apg-aria-state-mismatch`, 4.1.2). `TAB` exits (`apg-keyboard-trap`, 2.1.2). | Perpendicular arrows must not alter selection (`apg-unhandled-key-side-effect`, `review`, `wcag: []`). |
 | `accordion` | ≥ 2 sibling/grouped `[aria-expanded][aria-controls]` buttons each wrapped in `h1`–`h6` or `[role="heading"]`. | `{ allowMultiple: boolean, allowCollapseAll: boolean }`. | `ENTER`/`SPACE` on collapsed header sets `aria-expanded="true"` and reveals panel (`apg-key-no-effect` 2.1.1, `apg-aria-state-mismatch` 4.1.2). Collapses on second press unless `!allowCollapseAll`. `TAB`/`SHIFT_TAB` traverses headers and visible panel controls. Optional header arrows / `HOME` / `END` (`suggestion`). | If `!allowCollapseAll`, `ENTER`/`SPACE` on the sole expanded header keeps it expanded. |
 | `disclosure` | `button[aria-expanded]` (or `[role="button"][aria-expanded]`) NOT inside a `nav`/menubar, NOT carrying `aria-haspopup="menu"\|"listbox"\|"dialog"`, NOT a `treeitem`, and NOT part of an `accordion`. | `{ hasAriaControls: boolean }`. Native `<details>/<summary>` is excluded from custom ARIA checks (or treated as compliant negative). | `ENTER` and `SPACE` toggle `aria-expanded` (`true`/`false`) in sync with controlled content visibility (`apg-key-no-effect` 2.1.1, `apg-aria-state-mismatch` 4.1.2). Focus remains on button. | `ESCAPE` is NOT required by APG disclosure (ignored `ESCAPE` is never flagged). |
@@ -195,7 +299,7 @@ Compound machines are compiled by `apg-mbt.mjs` from `.compound.json` by assembl
 2. **Nested widgets & Escape precedence recipe:**
    - When DOM containment or `parent` links show an inner popup (`combobox`, `menu-button`) inside a `dialog-modal`, `apg-compose.mjs` **nests** the inner widget's state fragment as a child of `dialog.open` (e.g., `dialog.open.innerCombobox.collapsed` / `dialog.open.innerCombobox.expanded`), rather than using two unguarded `parallel` regions.
    - Because XState bubbles events from innermost to outermost state, `ESCAPE` in `dialog.open.innerCombobox.expanded` is consumed by the inner `combobox` (transitioning to `dialog.open.innerCombobox.collapsed` while `dialog.open` stays active), and a *second* `ESCAPE` bubbles to `dialog.open` to close the modal. If a single `ESCAPE` closes both, `read()` observes `{ dialogOpen: false }` when `{ dialogOpen: true, comboboxExpanded: false }` was expected → emits `apg-nested-escape-bleed`.
-   - Where two genuinely independent regions must be `parallel`, the outer dialog region's `ESCAPE` transition carries an explicit guard: `({ snapshot }) => !snapshot.matches({ [innerRegion]: 'expanded' })`.
+   - Where two genuinely independent regions must be `parallel`, the outer dialog region's `ESCAPE` transition carries an explicit declarative guard `{ "notIn": "<innerRegion>.expanded" }` in `.compound.json` (compiled by `apg-mbt.mjs` to `({ snapshot }) => !snapshot.matches({ [innerRegion]: 'expanded' })`).
 3. **Viewport & target ownership:**
    - Compound machines run on **non-touch viewports only** (skipped on `hasTouch: true` / mobile viewports, recorded as `skipped` in `target.checks.apg`).
    - Because `validateResults()` requires every `finding.target` to be an existing target key in `results.targets`, each finding emitted by a compound machine sets `finding.target` to the exact segment's `<screen>__<state>__<viewport>` key where the divergence occurred, while `results.stateMachines[]` records the full `targets[]` list for the compound diagram.
@@ -215,7 +319,8 @@ Compound machines are compiled by `apg-mbt.mjs` from `.compound.json` by assembl
 - `--apg-patterns <slug,slug>`: Filter active patterns (default: all 7 v1 patterns).
 - `--max-apg-widgets <n>`: Max auto-discovered widgets per target (default `10`; explicit `screen.patterns` prioritized).
 - `--max-apg-paths <n>`: Max paths per widget / compound machine (default `25` / `50`).
-- `--apg-timeout-ms <ms>`: Per-target wall-clock budget for the `apg` phase (default `30000`; exceeding it marks `target.checks.apg.status = 'partial'` and stops remaining widgets on that target).
+- `--apg-widget-timeout-ms <ms>`: Per-widget wall-clock budget (default `30000`).
+- `--apg-timeout-ms <ms>`: Per-target wall-clock cap for the `apg` phase (default `120000`; exceeding it marks `target.checks.apg.status = 'partial'` and stops remaining widgets on that target).
 - `--apg-settle-ms <ms>`: Max settle polling window per step (default `1000`).
 - `--apg-mode paths|property`: `paths` (default) or `property` (`review`-only findings).
 - `--allow-machine-code`: Opt-in flag required to execute repo-local `.mjs` machine escape hatches (§3.1).
@@ -223,10 +328,10 @@ Compound machines are compiled by `apg-mbt.mjs` from `.compound.json` by assembl
 ### 5.2 Isolation, Coexistence with `modality.mjs`, and Cost Control
 - **Unguarded APG page:** `lib/modality.mjs` forbids `page.mouse.*`, `click`, `focus`, and `evaluate` under `--modality keyboard`. The `apg` check phase runs in its own unguarded Playwright context/page (separate from `modality.mjs` replays), drives widgets exclusively via `page.keyboard.press(...)` (with `(0, 0)` pointer reset on the unguarded page), and uses `evaluate()` strictly for read-only projections. When both `--modality keyboard` and `--checks apg` are passed, they execute as independent phases.
 - **Reset & cost control:**
-  - When a target's `plan` is idempotent (no `localStorage`/cookie/form mutations), `apg-mbt.mjs` reuses one browser context per widget and resets between paths via `page.reload()` + plan replay (falling back to a fresh browser context when the plan mutates storage or when confirming a failing path).
+  - Default to a **fresh browser context per path** so storage/DOM state never leaks across paths. Only when the target explicitly opts in with `planIdempotent: true` in `inventory.json` (or `.a11y/machines/config.json`) does `apg-mbt.mjs` reuse one context per widget and reset via `page.reload()` + plan replay (still using a fresh context for failure confirmation retries).
   - Server-side state is not reset by a browser context: APG paths MUST be non-mutating by default; apps with mutating widgets must provide a reset hook in `--setup` or keep `allowActivate: false`.
 - **Default non-activating & destructive guard:**
-  - Even without `scope.json`, `apg-mbt.mjs` enforces `DESTRUCTIVE_DEFAULT_FORBID` (shared with `skills/scope-definition/scripts/lib/explore.mjs`).
+  - Even without `scope.json`, `apg-mbt.mjs` enforces `DESTRUCTIVE_DEFAULT_FORBID` (currently a non-exported `const` in `skills/scope-definition/scripts/lib/explore.mjs`; implementation will export it or move it to a shared module).
   - By default (`allowActivate: false`), the SUT **never activates** terminal `menuitem`s, dialog action buttons, or `Enter` in a combobox inside a `<form>` — it tests opening, navigation, ARIA state, and dismissal only. Activating a control requires explicit opt-in in `.a11y/machines/config.json` or `scope.json`.
 - **Logging:** Every key event and observed projection is appended to `<run>/steps.jsonl` (`steps-log.mjs` format) with optional `apg: { machineId, pathId, stateId }`.
 
@@ -235,26 +340,29 @@ All findings use the standard `results.json` finding shape (`context: { phase: "
 
 | Rule ID | Kind | Impact | WCAG | Trigger Condition |
 |---|---|---|---|---|
-| `apg-focus-not-moved` | `failure` | `serious` | `2.1.1`, `2.4.3` | Opening a modal dialog or menu-button leaves focus outside the widget, or `Tab` into a `tablist` does not reach the active tab, or `combobox` arrow navigation steals DOM focus away from the input. |
+| `apg-focus-not-moved` | `failure` | `serious` | `2.4.3` | Opening a **modal dialog** leaves focus outside the dialog (mirrors `focus-not-moved-into-dialog` in `rules.md`). |
 | `apg-focus-escaped-modal` | `failure` | `critical` | `2.4.3` | `Tab`/`Shift+Tab` inside a modal dialog lands on a **page element outside the dialog** (excluding browser chrome/`body` on native `<dialog>.showModal()`, focus-guard sentinels, and portalled popups owned by the dialog). |
 | `apg-focus-lost-on-close` | `failure` | `serious` | `2.4.3` | Closing a modal dialog or menu-button drops focus to `document.body` / disconnected node (mirrors `focus-not-restored` in `rules.md`). |
 | `apg-keyboard-trap` | `failure` | `critical` | `2.1.2` | `Tab` cannot exit an expanded `combobox`, `menu-button`, `listbox`, or non-modal widget. |
 | `apg-key-no-effect` | `failure` | `serious` | `2.1.1` | Required operation (`Enter`/`Space` on disclosure/accordion/menu-button, or composite items unreachable by **any** keyboard path — neither arrows nor Tab). |
 | `apg-aria-state-mismatch` | `failure` | `serious` | `4.1.2` | Explicit contradiction between ARIA state and observed UI (e.g., `aria-expanded="false"` while panel is visible; `aria-selected="false"` on active tab; `aria-activedescendant` pointing to non-existent/hidden ID). Never triggered by absent optional attributes (`aria-controls`, `aria-modal` on native `<dialog>`). |
 | `apg-nested-escape-bleed` | `review` (`failure` if focus lost) | `moderate` | `[]` (`2.4.3` if focus lost) | In a compound machine, `Escape` in an inner popup also closed the enclosing `dialog-modal`. Escalates to `failure` (2.4.3) only if focus is also lost to `body`. |
+| `apg-menu-initial-focus-outside` | `review` | `moderate` | `[]` | Opening a `menu-button` leaves focus outside the first `menuitem` (mirrors `initial-focus-outside-overlay` `review` in `rules.md`). |
 | `apg-unhandled-key-side-effect` | `review` | `moderate` | `[]` | `checkUnhandled` detected an unexpected state/focus change on a key the pattern says should be ignored (e.g., `ArrowDown` switching a horizontal tablist). |
 | `apg-variant-ambiguous` | `review` | `minor` | `[]` | Low-confidence widget discovery or unsupported v1 variant (e.g., `combobox` with grid/tree/dialog popup). |
 | `apg-step-skipped` | `review` | `moderate` | `[]` | Transition skipped by destructive guard (`DESTRUCTIVE_DEFAULT_FORBID`), non-activating default, or mouse-only journey step. |
 | `apg-path-inconclusive` | `review` | `minor` | `[]` | Path/time budget exceeded, reset failed, or failing path did not reproduce on confirmation retry. |
+| `apg-tabs-entry-not-active` | `suggestion` | `minor` | `[]` | `Tab` into a `tablist` lands on a tab other than the active (`aria-selected="true"`) tab (APG convention only). |
 | `apg-arrow-nav-missing` | `suggestion` | `minor` | `[]` | Composite items (tabs/options/menuitems) are reachable via `Tab`, so 2.1.1 is satisfied, but APG arrow-key navigation is not implemented. |
 | `apg-escape-no-close` | `suggestion` | `minor` | `[]` | `Escape` did not close a dialog/menu/combobox (APG convention only, no WCAG SC per `TODO.md`). |
 | `apg-focus-not-returned-to-trigger` | `suggestion` | `minor` | `[]` | Closing a dialog/menu moved focus to a valid control rather than the invoking trigger (mirrors `focus-not-returned-to-trigger` in `rules.md`). |
 | `apg-optional-key-unsupported` | `suggestion` | `minor` | `[]` | Optional APG key (`Home`, `End`, `ArrowDown` on closed `menu-button`, arrow keys on accordion headers) had no effect. |
 
 **Deduplication with existing `overlay` / `keyboard` checks:**
-When both `overlay` (or `keyboard`) and `apg` run on the same target, `finalizeResults()` deduplicates overlapping defects on the same `(target, widgetSelector)` using a canonical equivalence map — keeping the `apg` finding (which carries the state-machine trace) and suppressing the redundant `overlay` finding:
+When both `overlay` (or `keyboard`) and `apg` run on the same target, `finalizeResults()` deduplicates overlapping defects on the same `(target, widgetSelector)` using a canonical equivalence map — keeping the `apg` finding (which carries the state-machine trace) and suppressing the redundant `overlay` finding **only when the `apg` finding is conclusive** (if `apg` emitted `apg-path-inconclusive` or was `partial`/`skipped` on that widget, keep the `overlay` finding):
 - `focus-escapes-modal` ↔ `apg-focus-escaped-modal`
 - `focus-not-moved-into-dialog` ↔ `apg-focus-not-moved`
+- `initial-focus-outside-overlay` ↔ `apg-menu-initial-focus-outside`
 - `escape-does-not-close` ↔ `apg-escape-no-close`
 - `focus-not-restored` ↔ `apg-focus-lost-on-close`
 - `focus-not-returned-to-trigger` ↔ `apg-focus-not-returned-to-trigger`
@@ -337,8 +445,8 @@ Extend `expectationsFor()` and `checkReport()` in `skills/accessibility-assessme
 
 ### 7.2 Broad Benchmark Corpus (Avoiding Overfitting)
 To make `Precision >= 0.95` statistically meaningful and prevent overfitting to self-authored HTML, the corpus comprises four strata:
-1. **Official W3C APG example pages (negatives):** Vendored snapshots of the official W3C APG reference examples for all 7 v1 patterns (`dialog`, `menu-button-actions`, `menu-button-actions-active-descendant`, `tabs-automatic`, `tabs-manual`, `combobox-autocomplete-list`, `listbox-scrollable`, `accordion`, `disclosure-faq`).
-2. **Mainstream widget libraries (negatives):** Minimal bundled fixtures using 3–4 real-world libraries (Radix UI, React Aria, MUI, Headless UI) covering portalled dialogs/popovers, focus-guard sentinels, and `aria-activedescendant` vs roving tabindex.
+1. **Official W3C APG example pages (negatives):** Vendored snapshots of the official W3C APG reference examples for all 7 v1 patterns (`dialog`, `menu-button-actions`, `menu-button-actions-active-descendant`, `tabs-automatic`, `tabs-manual`, `combobox-autocomplete-list`, `listbox-scrollable`, `accordion`, `disclosure-faq`), committed with the W3C Software and Document Notice and License (`evals/fixtures/apg-negative/w3c/LICENSE-W3C.txt`).
+2. **Mainstream widget libraries (negatives):** Minimal fixtures using 3–4 real-world libraries (Radix UI, React Aria, MUI, Headless UI) committed as prebuilt static HTML/JS bundles so `npm run eval:engines` runs 100% offline with zero build steps or network fetches, covering portalled dialogs/popovers, focus-guard sentinels, and `aria-activedescendant` vs roving tabindex.
 3. **Accessible non-APG controls (negatives):** Valid WCAG-compliant widgets that do NOT follow optional APG conventions — native `<dialog>.showModal()`, `<details>/<summary>`, native `<select>`, tabs without wrap, all-tabbable tabs — verifying zero false `failure` findings.
 4. **Single-fault mutated positives:** Derived by injecting **one isolated defect** into a compliant negative fixture (e.g., removing focus trap, removing `aria-expanded` toggle, breaking `Escape` nesting, dropping focus to `body` on close), guaranteeing every positive fixture has a matched negative control (mirroring Stately `SKILL.md` parity step 6). Plus representative positive/negative fixtures for existing `axe`, `abledom`, `keyboard`, `overlay`, `reflow`, and `text-spacing` checks.
 
